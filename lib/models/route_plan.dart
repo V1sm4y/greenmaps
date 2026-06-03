@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:ecoroute/models/route_option.dart';
 import 'package:ecoroute/models/route_request.dart';
+import 'package:latlong2/latlong.dart';
 
 class RoutePlan {
   const RoutePlan({
@@ -25,9 +26,8 @@ class RoutePlan {
     return options.firstWhere(
       (option) => option.isRecommended,
       orElse: () => options.reduce(
-        (current, next) => current.emissionGrams <= next.emissionGrams
-            ? current
-            : next,
+        (current, next) =>
+            current.emissionGrams <= next.emissionGrams ? current : next,
       ),
     );
   }
@@ -42,4 +42,23 @@ class RoutePlan {
     }
     return (headlineSavingGrams / fastest.emissionGrams) * 100;
   }
+
+  List<LatLng> get mapPoints {
+    return options
+        .expand((option) => option.pathPoints)
+        .toList(growable: false);
+  }
+
+  bool get usesResolvedLocations {
+    return request.origin.latitude != null &&
+        request.origin.longitude != null &&
+        request.destination.latitude != null &&
+        request.destination.longitude != null;
+  }
+
+  String get routeSourceLabel {
+    return usesResolvedLocations ? 'Live OSRM route' : 'Local fallback route';
+  }
+
+  int get alternativesCount => options.length;
 }

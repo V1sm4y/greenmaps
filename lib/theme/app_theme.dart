@@ -69,18 +69,18 @@ class AppTheme {
       bodyMedium: GoogleFonts.dmSans(
         fontSize: 14,
         height: 1.45,
-        color: ink.withOpacity(0.82),
+        color: ink.withValues(alpha: 0.82),
       ),
       bodySmall: GoogleFonts.dmSans(
         fontSize: 12,
         height: 1.35,
-        color: ink.withOpacity(0.7),
+        color: ink.withValues(alpha: 0.7),
       ),
     );
 
     final border = OutlineInputBorder(
       borderRadius: BorderRadius.circular(24),
-      borderSide: BorderSide(color: ink.withOpacity(0.08)),
+      borderSide: BorderSide(color: ink.withValues(alpha: 0.08)),
     );
 
     return ThemeData(
@@ -90,7 +90,7 @@ class AppTheme {
       textTheme: textTheme,
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: Colors.white.withOpacity(0.76),
+        fillColor: Colors.white.withValues(alpha: 0.76),
         hintStyle: textTheme.bodyMedium,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 18,
@@ -114,13 +114,13 @@ class AppTheme {
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: Colors.white.withOpacity(0.9),
-        indicatorColor: seed.withOpacity(0.14),
-        labelTextStyle: MaterialStatePropertyAll(
+        backgroundColor: Colors.white.withValues(alpha: 0.9),
+        indicatorColor: seed.withValues(alpha: 0.14),
+        labelTextStyle: WidgetStatePropertyAll(
           textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w700),
         ),
       ),
-      dividerColor: ink.withOpacity(0.08),
+      dividerColor: ink.withValues(alpha: 0.08),
     );
   }
 }

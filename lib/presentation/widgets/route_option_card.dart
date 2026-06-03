@@ -9,24 +9,30 @@ class RouteOptionCard extends StatelessWidget {
     super.key,
     required this.option,
     required this.fastestOption,
+    this.onTrackPressed,
   });
 
   final RouteOption option;
   final RouteOption fastestOption;
 
+  /// When provided, a "Track Journey" button is rendered at the bottom of the
+  /// card. The callback fires when the user taps the button.
+  final VoidCallback? onTrackPressed;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final accent = _accentForOption(context, option.id);
-    final savedGrams = max(0, fastestOption.emissionGrams - option.emissionGrams);
+    final savedGrams =
+        max(0, fastestOption.emissionGrams - option.emissionGrams);
 
     return GlassPanel(
       gradient: LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
         colors: <Color>[
-          accent.withOpacity(option.isRecommended ? 0.24 : 0.14),
-          Colors.white.withOpacity(0.84),
+          accent.withValues(alpha: option.isRecommended ? 0.24 : 0.14),
+          Colors.white.withValues(alpha: 0.84),
         ],
       ),
       child: Column(
@@ -56,7 +62,7 @@ class RouteOptionCard extends StatelessWidget {
                         vertical: 7,
                       ),
                       decoration: BoxDecoration(
-                        color: accent.withOpacity(0.14),
+                        color: accent.withValues(alpha: 0.14),
                         borderRadius: BorderRadius.circular(999),
                       ),
                       child: Text(
@@ -118,7 +124,7 @@ class RouteOptionCard extends StatelessWidget {
                       vertical: 8,
                     ),
                     decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.62),
+                      color: Colors.white.withValues(alpha: 0.62),
                       borderRadius: BorderRadius.circular(999),
                     ),
                     child: Text(highlight, style: theme.textTheme.bodySmall),
@@ -126,6 +132,25 @@ class RouteOptionCard extends StatelessWidget {
                 )
                 .toList(growable: false),
           ),
+          if (onTrackPressed != null) ...<Widget>[
+            const SizedBox(height: 18),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: onTrackPressed,
+                style: FilledButton.styleFrom(
+                  backgroundColor: accent,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                ),
+                icon: const Icon(Icons.navigation_rounded, size: 20),
+                label: const Text('Start Navigation'),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -163,7 +188,7 @@ class _MetricTile extends StatelessWidget {
       width: 130,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.65),
+        color: Colors.white.withValues(alpha: 0.65),
         borderRadius: BorderRadius.circular(22),
       ),
       child: Column(

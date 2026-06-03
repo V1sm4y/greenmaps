@@ -53,6 +53,15 @@ try {
     throw "flutter create failed."
   }
 
+  $androidManifest = Join-Path $projectRoot 'android\app\src\main\AndroidManifest.xml'
+  if (Test-Path -LiteralPath $androidManifest) {
+    $manifestContent = Get-Content -LiteralPath $androidManifest -Raw
+    if ($manifestContent -notmatch 'android.permission.INTERNET') {
+      $updatedManifest = $manifestContent -replace '<application', "<uses-permission android:name=`"android.permission.INTERNET`" />`r`n`r`n    <application"
+      Set-Content -LiteralPath $androidManifest -Value $updatedManifest
+    }
+  }
+
   foreach ($relativePath in $pathsToPreserve) {
     $backupPath = Join-Path $tempRoot $relativePath
     if (-not (Test-Path -LiteralPath $backupPath)) {

@@ -1,5 +1,10 @@
+import 'dart:async';
+
 import 'package:ecoroute/data/demo_trips.dart';
+import 'package:ecoroute/models/app_settings.dart';
+import 'package:ecoroute/models/demo_user.dart';
 import 'package:ecoroute/models/location_point.dart';
+import 'package:ecoroute/models/route_option.dart';
 import 'package:ecoroute/models/route_plan.dart';
 import 'package:ecoroute/models/route_request.dart';
 import 'package:ecoroute/models/travel_mode.dart';
@@ -16,11 +21,19 @@ class PlannerScreen extends StatefulWidget {
     required this.initialPlan,
     required this.planner,
     required this.onPlanChanged,
+    required this.user,
+    required this.settings,
+    this.onTrackJourney,
   });
 
   final RoutePlan initialPlan;
   final RoutePlanner planner;
   final ValueChanged<RoutePlan> onPlanChanged;
+  final DemoUser user;
+  final AppSettings settings;
+
+  /// Called when the user taps "Start Navigation" on a route option card.
+  final ValueChanged<RouteOption>? onTrackJourney;
 
   @override
   State<PlannerScreen> createState() => _PlannerScreenState();
@@ -32,6 +45,14 @@ class _PlannerScreenState extends State<PlannerScreen> {
   late RoutePlan _plan;
   late TravelMode _mode;
   late int _passengers;
+  Timer? _originSearchTimer;
+  Timer? _destinationSearchTimer;
+  LocationPoint? _selectedOrigin;
+  LocationPoint? _selectedDestination;
+  List<LocationPoint> _originSuggestions = const <LocationPoint>[];
+  List<LocationPoint> _destinationSuggestions = const <LocationPoint>[];
+  bool _isPlanning = false;
+  String? _plannerError;
 
   @override
   void initState() {
@@ -39,50 +60,188 @@ class _PlannerScreenState extends State<PlannerScreen> {
     _plan = widget.initialPlan;
     _mode = _plan.request.mode;
     _passengers = _plan.request.passengers;
+    _selectedOrigin = _plan.request.origin;
+    _selectedDestination = _plan.request.destination;
     _originController = TextEditingController(text: _plan.request.origin.label);
     _destinationController =
         TextEditingController(text: _plan.request.destination.label);
   }
 
   @override
+  void didUpdateWidget(covariant PlannerScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialPlan.generatedAt == widget.initialPlan.generatedAt) {
+      return;
+    }
+
+    _plan = widget.initialPlan;
+    _mode = _plan.request.mode;
+    _passengers = _plan.request.passengers;
+    _selectedOrigin = _plan.request.origin;
+    _selectedDestination = _plan.request.destination;
+    _originController.text = _plan.request.origin.label;
+    _destinationController.text = _plan.request.destination.label;
+  }
+
+  @override
   void dispose() {
     _originController.dispose();
     _destinationController.dispose();
+    _originSearchTimer?.cancel();
+    _destinationSearchTimer?.cancel();
     super.dispose();
   }
 
-  void _generatePlan() {
-    final route = widget.planner.buildPlan(
-      RouteRequest(
-        origin: LocationPoint(
-          label: _originController.text.trim().isEmpty
-              ? 'Current location'
-              : _originController.text.trim(),
-        ),
-        destination: LocationPoint(
-          label: _destinationController.text.trim().isEmpty
-              ? 'Destination'
-              : _destinationController.text.trim(),
-        ),
-        mode: _mode,
-        passengers: _passengers,
-      ),
-    );
+  Future<void> _generatePlan() async {
+    FocusScope.of(context).unfocus();
+    final originText = _originController.text.trim();
+    final destinationText = _destinationController.text.trim();
+
+    if (originText.isEmpty || destinationText.isEmpty) {
+      setState(() {
+        _plannerError = 'Enter both an origin and a destination.';
+      });
+      return;
+    }
 
     setState(() {
-      _plan = route;
+      _isPlanning = true;
+      _plannerError = null;
+      _originSuggestions = const <LocationPoint>[];
+      _destinationSuggestions = const <LocationPoint>[];
     });
-    widget.onPlanChanged(route);
+
+    try {
+      final route = await widget.planner.buildRealPlan(
+        RouteRequest(
+          origin: _matchingSelectedPoint(_selectedOrigin, originText),
+          destination:
+              _matchingSelectedPoint(_selectedDestination, destinationText),
+          mode: _mode,
+          passengers: _passengers,
+          vehicleProfile: widget.settings.modeSettings[_mode]?.vehicleProfile,
+        ),
+      );
+
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _plan = route;
+        _selectedOrigin = route.request.origin;
+        _selectedDestination = route.request.destination;
+        _originController.text = route.request.origin.label;
+        _destinationController.text = route.request.destination.label;
+      });
+      widget.onPlanChanged(route);
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _plannerError = error.toString();
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isPlanning = false;
+        });
+      }
+    }
   }
 
   void _applyTemplate(DemoTripTemplate template) {
     setState(() {
       _originController.text = template.origin;
       _destinationController.text = template.destination;
+      _selectedOrigin = null;
+      _selectedDestination = null;
       _mode = template.mode;
       _passengers = template.passengers;
     });
     _generatePlan();
+  }
+
+  LocationPoint _matchingSelectedPoint(LocationPoint? selected, String text) {
+    if (selected == null || selected.label != text) {
+      return LocationPoint(label: text);
+    }
+    return selected;
+  }
+
+  void _scheduleLocationSearch({
+    required String query,
+    required bool isOrigin,
+  }) {
+    if (isOrigin) {
+      _selectedOrigin = null;
+      _originSearchTimer?.cancel();
+    } else {
+      _selectedDestination = null;
+      _destinationSearchTimer?.cancel();
+    }
+
+    final trimmed = query.trim();
+    if (trimmed.length < 3) {
+      setState(() {
+        if (isOrigin) {
+          _originSuggestions = const <LocationPoint>[];
+        } else {
+          _destinationSuggestions = const <LocationPoint>[];
+        }
+      });
+      return;
+    }
+
+    final timer = Timer(const Duration(milliseconds: 450), () async {
+      try {
+        final results = await widget.planner.searchLocations(trimmed);
+        if (!mounted) {
+          return;
+        }
+        setState(() {
+          if (isOrigin && _originController.text.trim() == trimmed) {
+            _originSuggestions = results;
+          }
+          if (!isOrigin && _destinationController.text.trim() == trimmed) {
+            _destinationSuggestions = results;
+          }
+        });
+      } catch (_) {
+        if (!mounted) {
+          return;
+        }
+        setState(() {
+          if (isOrigin) {
+            _originSuggestions = const <LocationPoint>[];
+          } else {
+            _destinationSuggestions = const <LocationPoint>[];
+          }
+        });
+      }
+    });
+
+    if (isOrigin) {
+      _originSearchTimer = timer;
+    } else {
+      _destinationSearchTimer = timer;
+    }
+  }
+
+  void _selectSuggestion(LocationPoint location, {required bool isOrigin}) {
+    setState(() {
+      if (isOrigin) {
+        _selectedOrigin = location;
+        _originController.text = location.label;
+        _originSuggestions = const <LocationPoint>[];
+      } else {
+        _selectedDestination = location;
+        _destinationController.text = location.label;
+        _destinationSuggestions = const <LocationPoint>[];
+      }
+      _plannerError = null;
+    });
+    FocusScope.of(context).unfocus();
   }
 
   @override
@@ -101,7 +260,15 @@ class _PlannerScreenState extends State<PlannerScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              _HeroBanner(plan: _plan),
+              _HeroBanner(
+                plan: _plan,
+                user: widget.user,
+              ),
+              const SizedBox(height: 18),
+              _SavingsSummaryCard(
+                user: widget.user,
+                plan: _plan,
+              ),
               const SizedBox(height: 24),
               const SectionHeading(
                 eyebrow: 'Trip planner',
@@ -119,9 +286,18 @@ class _PlannerScreenState extends State<PlannerScreen> {
                     TextField(
                       controller: _originController,
                       decoration: const InputDecoration(
-                        hintText: 'Start point',
+                        hintText: 'Search a real start point',
                         prefixIcon: Icon(Icons.my_location),
                       ),
+                      onChanged: (value) => _scheduleLocationSearch(
+                        query: value,
+                        isOrigin: true,
+                      ),
+                    ),
+                    _LocationSuggestionList(
+                      suggestions: _originSuggestions,
+                      onSelected: (location) =>
+                          _selectSuggestion(location, isOrigin: true),
                     ),
                     const SizedBox(height: 18),
                     Text('Destination', style: theme.textTheme.titleMedium),
@@ -129,12 +305,22 @@ class _PlannerScreenState extends State<PlannerScreen> {
                     TextField(
                       controller: _destinationController,
                       decoration: const InputDecoration(
-                        hintText: 'Where are you heading?',
+                        hintText: 'Search a real destination',
                         prefixIcon: Icon(Icons.place_outlined),
                       ),
+                      onChanged: (value) => _scheduleLocationSearch(
+                        query: value,
+                        isOrigin: false,
+                      ),
+                    ),
+                    _LocationSuggestionList(
+                      suggestions: _destinationSuggestions,
+                      onSelected: (location) =>
+                          _selectSuggestion(location, isOrigin: false),
                     ),
                     const SizedBox(height: 18),
-                    Text('Quick demo trips', style: theme.textTheme.titleMedium),
+                    Text('Quick trip ideas',
+                        style: theme.textTheme.titleMedium),
                     const SizedBox(height: 10),
                     Wrap(
                       spacing: 10,
@@ -205,7 +391,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
                           ),
                           Container(
                             decoration: BoxDecoration(
-                              color: Colors.white.withOpacity(0.66),
+                              color: Colors.white.withValues(alpha: 0.66),
                               borderRadius: BorderRadius.circular(18),
                             ),
                             child: Row(
@@ -243,7 +429,7 @@ class _PlannerScreenState extends State<PlannerScreen> {
                       Container(
                         padding: const EdgeInsets.all(16),
                         decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.66),
+                          color: Colors.white.withValues(alpha: 0.66),
                           borderRadius: BorderRadius.circular(22),
                         ),
                         child: Row(
@@ -264,12 +450,42 @@ class _PlannerScreenState extends State<PlannerScreen> {
                       ),
                     ],
                     const SizedBox(height: 22),
+                    if (_plannerError != null) ...<Widget>[
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: scheme.errorContainer,
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        child: Text(
+                          _plannerError!,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: scheme.onErrorContainer,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                    ],
                     SizedBox(
                       width: double.infinity,
                       child: FilledButton.icon(
-                        onPressed: _generatePlan,
-                        icon: const Icon(Icons.route),
-                        label: const Text('Find the lowest-emission route'),
+                        onPressed: _isPlanning ? null : _generatePlan,
+                        icon: _isPlanning
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.4,
+                                ),
+                              )
+                            : const Icon(Icons.route),
+                        label: Text(
+                          _isPlanning
+                              ? 'Fetching real routes...'
+                              : 'Find real low-emission routes',
+                        ),
                       ),
                     ),
                   ],
@@ -291,6 +507,9 @@ class _PlannerScreenState extends State<PlannerScreen> {
                   child: RouteOptionCard(
                     option: option,
                     fastestOption: _plan.fastest,
+                    onTrackPressed: widget.onTrackJourney != null
+                        ? () => widget.onTrackJourney!(option)
+                        : null,
                   ),
                 ),
               ),
@@ -299,8 +518,8 @@ class _PlannerScreenState extends State<PlannerScreen> {
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                   colors: <Color>[
-                    scheme.tertiary.withOpacity(0.2),
-                    Colors.white.withOpacity(0.82),
+                    scheme.tertiary.withValues(alpha: 0.2),
+                    Colors.white.withValues(alpha: 0.82),
                   ],
                 ),
                 child: Column(
@@ -385,8 +604,8 @@ class _PlannerBackground extends StatelessWidget {
             child: _GlowOrb(
               size: 220,
               colors: <Color>[
-                scheme.primary.withOpacity(0.2),
-                scheme.tertiary.withOpacity(0.02),
+                scheme.primary.withValues(alpha: 0.2),
+                scheme.tertiary.withValues(alpha: 0.02),
               ],
             ),
           ),
@@ -396,7 +615,7 @@ class _PlannerBackground extends StatelessWidget {
             child: _GlowOrb(
               size: 190,
               colors: <Color>[
-                scheme.secondary.withOpacity(0.18),
+                scheme.secondary.withValues(alpha: 0.18),
                 Colors.transparent,
               ],
             ),
@@ -407,12 +626,77 @@ class _PlannerBackground extends StatelessWidget {
             child: _GlowOrb(
               size: 260,
               colors: <Color>[
-                scheme.primary.withOpacity(0.12),
+                scheme.primary.withValues(alpha: 0.12),
                 Colors.transparent,
               ],
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _LocationSuggestionList extends StatelessWidget {
+  const _LocationSuggestionList({
+    required this.suggestions,
+    required this.onSelected,
+  });
+
+  final List<LocationPoint> suggestions;
+  final ValueChanged<LocationPoint> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    if (suggestions.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Container(
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.86),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: scheme.primary.withValues(alpha: 0.12)),
+        ),
+        child: Column(
+          children: suggestions
+              .map(
+                (location) => InkWell(
+                  onTap: () => onSelected(location),
+                  borderRadius: BorderRadius.circular(20),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    child: Row(
+                      children: <Widget>[
+                        Icon(
+                          Icons.place_outlined,
+                          color: scheme.primary,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            location.label,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyMedium,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              )
+              .toList(growable: false),
+        ),
       ),
     );
   }
@@ -441,9 +725,13 @@ class _GlowOrb extends StatelessWidget {
 }
 
 class _HeroBanner extends StatelessWidget {
-  const _HeroBanner({required this.plan});
+  const _HeroBanner({
+    required this.plan,
+    required this.user,
+  });
 
   final RoutePlan plan;
+  final DemoUser user;
 
   @override
   Widget build(BuildContext context) {
@@ -457,9 +745,9 @@ class _HeroBanner extends StatelessWidget {
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
         colors: <Color>[
-          scheme.primary.withOpacity(0.32),
-          scheme.tertiary.withOpacity(0.18),
-          Colors.white.withOpacity(0.78),
+          scheme.primary.withValues(alpha: 0.32),
+          scheme.tertiary.withValues(alpha: 0.18),
+          Colors.white.withValues(alpha: 0.78),
         ],
       ),
       child: Column(
@@ -470,6 +758,7 @@ class _HeroBanner extends StatelessWidget {
             runSpacing: 8,
             children: <Widget>[
               const _HeroTag(text: 'Low-carbon routing'),
+              _HeroTag(text: '${user.firstName}\'s dashboard'),
               _HeroTag(
                 text:
                     '${plan.request.origin.label} to ${plan.request.destination.label}',
@@ -511,6 +800,96 @@ class _HeroBanner extends StatelessWidget {
   }
 }
 
+class _SavingsSummaryCard extends StatelessWidget {
+  const _SavingsSummaryCard({
+    required this.user,
+    required this.plan,
+  });
+
+  final DemoUser user;
+  final RoutePlan plan;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final lifetimeSavedGrams =
+        user.lifetimeCarbonSavedGrams + plan.headlineSavingGrams;
+    final projectedWeeklyGrams = plan.headlineSavingGrams * user.weeklyEcoTrips;
+    final updatedTripCount = user.greenerTripsCompleted + 1;
+
+    return GlassPanel(
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: <Color>[
+          scheme.primary.withValues(alpha: 0.16),
+          Colors.white.withValues(alpha: 0.84),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              CircleAvatar(
+                radius: 24,
+                backgroundColor: scheme.primary.withValues(alpha: 0.14),
+                foregroundColor: scheme.primary,
+                child: Text(user.initials),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      '${user.firstName}, here is what you have saved',
+                      style: theme.textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      user.email,
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: <Widget>[
+              _AccountMetric(
+                label: 'CO2 avoided',
+                value: _formatImpact(lifetimeSavedGrams),
+                detail: 'Lifetime total including this route.',
+              ),
+              _AccountMetric(
+                label: 'Fuel spend saved',
+                value: 'INR ${user.lifetimeFuelSavingsInr.toStringAsFixed(0)}',
+                detail: 'Based on your recent route history.',
+              ),
+              _AccountMetric(
+                label: 'This route per week',
+                value: _formatImpact(projectedWeeklyGrams),
+                detail: 'If repeated ${user.weeklyEcoTrips} times each week.',
+              ),
+              _AccountMetric(
+                label: 'Greener trips',
+                value: '$updatedTripCount',
+                detail: '${user.streakDays}-day lower-emission streak.',
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _HeroTag extends StatelessWidget {
   const _HeroTag({required this.text});
 
@@ -523,7 +902,7 @@ class _HeroTag extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.56),
+        color: Colors.white.withValues(alpha: 0.56),
         borderRadius: BorderRadius.circular(999),
       ),
       child: Text(
@@ -551,7 +930,7 @@ class _HeroMetric extends StatelessWidget {
       width: 118,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.56),
+        color: Colors.white.withValues(alpha: 0.56),
         borderRadius: BorderRadius.circular(22),
       ),
       child: Column(
@@ -583,7 +962,7 @@ class _BreakdownPill extends StatelessWidget {
       width: 142,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.66),
+        color: Colors.white.withValues(alpha: 0.66),
         borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
@@ -596,4 +975,48 @@ class _BreakdownPill extends StatelessWidget {
       ),
     );
   }
+}
+
+class _AccountMetric extends StatelessWidget {
+  const _AccountMetric({
+    required this.label,
+    required this.value,
+    required this.detail,
+  });
+
+  final String label;
+  final String value;
+  final String detail;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    return Container(
+      width: 152,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.66),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(label, style: theme.textTheme.bodySmall),
+          const SizedBox(height: 6),
+          Text(value, style: theme.textTheme.titleLarge),
+          const SizedBox(height: 6),
+          Text(detail, style: theme.textTheme.bodySmall),
+        ],
+      ),
+    );
+  }
+}
+
+String _formatImpact(int grams) {
+  if (grams >= 1000) {
+    final digits = grams >= 10000 ? 0 : 1;
+    return '${(grams / 1000).toStringAsFixed(digits)} kg';
+  }
+  return '$grams g';
 }

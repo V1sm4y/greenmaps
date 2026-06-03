@@ -1,27 +1,40 @@
+import 'package:ecoroute/models/demo_user.dart';
 import 'package:ecoroute/models/route_plan.dart';
 import 'package:ecoroute/models/travel_mode.dart';
 import 'package:ecoroute/presentation/widgets/glass_panel.dart';
 import 'package:ecoroute/presentation/widgets/section_heading.dart';
 import 'package:ecoroute/presentation/widgets/stats_card.dart';
 import 'package:ecoroute/services/emissions_calculator.dart';
+import 'package:ecoroute/services/trip_repository.dart';
 import 'package:flutter/material.dart';
 
 class InsightsScreen extends StatelessWidget {
   const InsightsScreen({
     super.key,
     required this.plan,
+    required this.user,
+    required this.tripRepository,
   });
 
   final RoutePlan plan;
+  final DemoUser user;
+  final TripRepository tripRepository;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final recommended = plan.recommended;
-    final weeklySavedGrams = plan.headlineSavingGrams * 10;
-    final semesterSavedKg = (weeklySavedGrams * 16) / 1000;
-    final delayDelta = plan.fastest.durationMinutes - recommended.durationMinutes;
+    final delayDelta =
+        plan.fastest.durationMinutes - recommended.durationMinutes;
+    final routeDistance = recommended.distanceLabel;
+    final routeDuration = recommended.durationLabel;
+
+    // Aggregate data from actual logged trips.
+    final loggedTrips = tripRepository.loadTrips(user.id);
+    final totalLoggedSavings =
+        tripRepository.totalSavedGrams(user.id);
+    final pinnedRoutes = tripRepository.pinnedCount(user.id);
 
     final comparison = TravelMode.values
         .map(
@@ -54,10 +67,10 @@ class InsightsScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               const SectionHeading(
-                eyebrow: 'Impact dashboard',
-                title: 'Make the sustainability story visible',
+                eyebrow: 'Live route dashboard',
+                title: 'Understand the current route result',
                 subtitle:
-                    'These metrics help explain why a route is greener and how repeated choices add up over time.',
+                    'These metrics use the route currently returned by the planner, combined with your actual logged trip history.',
               ),
               const SizedBox(height: 18),
               Wrap(
@@ -67,31 +80,44 @@ class InsightsScreen extends StatelessWidget {
                   SizedBox(
                     width: 170,
                     child: StatsCard(
-                      label: 'Weekly savings',
-                      value: '$weeklySavedGrams g',
-                      detail: 'Assumes a 5-day round trip on this route.',
-                      icon: Icons.eco_outlined,
+                      label: 'Route source',
+                      value: plan.usesResolvedLocations ? 'Live' : 'Offline',
+                      detail: plan.routeSourceLabel,
+                      icon: Icons.hub_outlined,
                       accent: scheme.primary,
                     ),
                   ),
                   SizedBox(
                     width: 170,
                     child: StatsCard(
-                      label: 'Semester impact',
-                      value: '${semesterSavedKg.toStringAsFixed(1)} kg',
-                      detail: 'A cleaner commute across 16 weeks.',
-                      icon: Icons.school_outlined,
+                      label: 'Logged trips',
+                      value: '${loggedTrips.length}',
+                      detail:
+                          '$pinnedRoutes pinned, ${totalLoggedSavings >= 1000 ? '${(totalLoggedSavings / 1000).toStringAsFixed(1)} kg' : '$totalLoggedSavings g'} CO2 saved.',
+                      icon: Icons.bookmarks_outlined,
                       accent: scheme.secondary,
                     ),
                   ),
                   SizedBox(
                     width: 170,
                     child: StatsCard(
-                      label: 'Time difference',
-                      value: delayDelta <= 0 ? '0 min' : '+$delayDelta min',
-                      detail: 'Trade-off compared with the fastest route.',
-                      icon: Icons.schedule_outlined,
+                      label: 'Route distance',
+                      value: routeDistance,
+                      detail: '$routeDuration for the recommended option.',
+                      icon: Icons.route_outlined,
                       accent: scheme.tertiary,
+                    ),
+                  ),
+                  SizedBox(
+                    width: 170,
+                    child: StatsCard(
+                      label: 'Alternatives',
+                      value: '${plan.alternativesCount}',
+                      detail: delayDelta <= 0
+                          ? 'Recommended route is also the fastest.'
+                          : '+$delayDelta min versus the fastest route.',
+                      icon: Icons.schedule_outlined,
+                      accent: const Color(0xFF7F6A5A),
                     ),
                   ),
                 ],
@@ -101,18 +127,46 @@ class InsightsScreen extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Text('Current trip intelligence', style: theme.textTheme.titleLarge),
+                    Text(
+                      '${user.firstName}\'s trip intelligence',
+                      style: theme.textTheme.titleLarge,
+                    ),
                     const SizedBox(height: 8),
                     Text(
-                      'For ${plan.request.origin.label} to ${plan.request.destination.label}, the recommended path scores ${recommended.ecoScore}/100 and trims stop-go traffic down to ${recommended.stopCount} clusters.',
+                      'For ${plan.request.origin.label} to ${plan.request.destination.label}, ${recommended.label} scores ${recommended.ecoScore}/100 over ${recommended.distanceLabel}, keeps stop clusters down to ${recommended.stopCount}, and uses ${plan.routeSourceLabel.toLowerCase()} data.',
                       style: theme.textTheme.bodyMedium,
                     ),
                     const SizedBox(height: 18),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: <Widget>[
+                        _StoryChip(
+                            text:
+                                '${user.greenerTripsCompleted} greener trips'),
+                        _StoryChip(text: '${user.streakDays}-day streak'),
+                        _StoryChip(
+                            text:
+                                '${recommended.emissionKg.toStringAsFixed(2)} kg CO2'),
+                        _StoryChip(text: plan.routeSourceLabel),
+                        if (loggedTrips.isNotEmpty)
+                          _StoryChip(
+                              text: '${loggedTrips.length} logged trips'),
+                      ],
+                    ),
+                    const SizedBox(height: 18),
+                    const _InsightRow(
+                      icon: Icons.map_outlined,
+                      title: 'Live route geometry',
+                      detail:
+                          'When search resolves both locations, EcoRoute plots the returned OSRM road geometry directly on the map.',
+                    ),
+                    const SizedBox(height: 14),
                     const _InsightRow(
                       icon: Icons.traffic_outlined,
                       title: 'Traffic sensitivity',
                       detail:
-                          'The model penalizes congestion because idling and sharp acceleration increase fuel burn quickly.',
+                          'The app estimates traffic drag from route distance and ETA because slower routes usually involve more idling and acceleration.',
                     ),
                     const SizedBox(height: 14),
                     const _InsightRow(
@@ -128,6 +182,15 @@ class InsightsScreen extends StatelessWidget {
                       detail:
                           'Car and 2-wheeler trips become cleaner per person when riders share the same trip.',
                     ),
+                    if (loggedTrips.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: 14),
+                      _InsightRow(
+                        icon: Icons.insights_outlined,
+                        title: 'Your impact so far',
+                        detail:
+                            'Across ${loggedTrips.length} logged trip${loggedTrips.length == 1 ? '' : 's'}, you have avoided ${totalLoggedSavings >= 1000 ? '${(totalLoggedSavings / 1000).toStringAsFixed(1)} kg' : '$totalLoggedSavings g'} of CO2 emissions.',
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -154,39 +217,6 @@ class InsightsScreen extends StatelessWidget {
                       .toList(growable: false),
                 ),
               ),
-              const SizedBox(height: 24),
-              GlassPanel(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: <Color>[
-                    scheme.secondary.withOpacity(0.18),
-                    Colors.white.withOpacity(0.82),
-                  ],
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text('Talking points for your demo', style: theme.textTheme.titleLarge),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Use this screen to explain that EcoRoute is not replacing maps. It adds a sustainability layer to route choice, helping users see the environmental trade-off behind each option.',
-                      style: theme.textTheme.bodyMedium,
-                    ),
-                    const SizedBox(height: 16),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 10,
-                      children: const <Widget>[
-                        _StoryChip(text: 'Familiar navigation problem'),
-                        _StoryChip(text: 'Clear sustainability angle'),
-                        _StoryChip(text: 'Strong data-visualization scope'),
-                        _StoryChip(text: 'Easy future API integration'),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
             ],
           ),
         ),
@@ -210,7 +240,7 @@ class _InsightsBackground extends StatelessWidget {
             left: -70,
             child: _SoftBlob(
               size: 220,
-              color: scheme.secondary.withOpacity(0.12),
+              color: scheme.secondary.withValues(alpha: 0.12),
             ),
           ),
           Positioned(
@@ -218,7 +248,7 @@ class _InsightsBackground extends StatelessWidget {
             right: -90,
             child: _SoftBlob(
               size: 280,
-              color: scheme.primary.withOpacity(0.14),
+              color: scheme.primary.withValues(alpha: 0.14),
             ),
           ),
         ],
@@ -271,7 +301,7 @@ class _InsightRow extends StatelessWidget {
           width: 42,
           height: 42,
           decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.72),
+            color: Colors.white.withValues(alpha: 0.72),
             borderRadius: BorderRadius.circular(14),
           ),
           child: Icon(icon),
@@ -329,11 +359,13 @@ class _ModeComparisonBar extends StatelessWidget {
         Row(
           children: <Widget>[
             Expanded(
-              child: Text(snapshot.mode.label, style: theme.textTheme.titleMedium),
+              child:
+                  Text(snapshot.mode.label, style: theme.textTheme.titleMedium),
             ),
             Text(
               '${snapshot.gramsPerTenKm} g',
-              style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+              style: theme.textTheme.bodyMedium
+                  ?.copyWith(fontWeight: FontWeight.w700),
             ),
           ],
         ),
@@ -344,7 +376,7 @@ class _ModeComparisonBar extends StatelessWidget {
             minHeight: 12,
             value: fill,
             color: color,
-            backgroundColor: Colors.white.withOpacity(0.58),
+            backgroundColor: Colors.white.withValues(alpha: 0.58),
           ),
         ),
       ],
@@ -364,7 +396,7 @@ class _StoryChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.64),
+        color: Colors.white.withValues(alpha: 0.64),
         borderRadius: BorderRadius.circular(999),
       ),
       child: Text(text, style: theme.textTheme.bodySmall),

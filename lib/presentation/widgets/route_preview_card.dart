@@ -1,7 +1,8 @@
-import 'package:ecoroute/models/route_option.dart';
 import 'package:ecoroute/models/route_plan.dart';
 import 'package:ecoroute/presentation/widgets/glass_panel.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
 
 class RoutePreviewCard extends StatelessWidget {
   const RoutePreviewCard({
@@ -14,7 +15,12 @@ class RoutePreviewCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = Theme.of(context).colorScheme;
+    final scheme = theme.colorScheme;
+    final allPoints = plan.mapPoints;
+    final startPoint = plan.options.first.pathPoints.first;
+    final endPoint = plan.options.first.pathPoints.last;
+    final routeKey =
+        '${plan.request.origin.label}-${plan.request.destination.label}-${plan.generatedAt.microsecondsSinceEpoch}';
 
     return GlassPanel(
       child: Column(
@@ -32,7 +38,7 @@ class RoutePreviewCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Stylized route lines show how EcoRoute diverts away from the most congestion-heavy path.',
+                      '${plan.routeSourceLabel} with ${plan.alternativesCount} option${plan.alternativesCount == 1 ? '' : 's'} plotted on OpenStreetMap tiles.',
                       style: theme.textTheme.bodyMedium,
                     ),
                   ],
@@ -40,13 +46,14 @@ class RoutePreviewCard extends StatelessWidget {
               ),
               const SizedBox(width: 12),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
-                  color: scheme.primary.withOpacity(0.12),
+                  color: scheme.primary.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text(
-                  'Live concept',
+                  plan.routeSourceLabel,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: scheme.primary,
                     fontWeight: FontWeight.w700,
@@ -56,18 +63,96 @@ class RoutePreviewCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 18),
-          AspectRatio(
-            aspectRatio: 1.45,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: const Color(0xFFF4EFE4),
-                borderRadius: BorderRadius.circular(26),
-              ),
-              child: CustomPaint(
-                painter: _RoutePainter(
-                  options: plan.options,
-                  scheme: scheme,
-                ),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(26),
+            child: AspectRatio(
+              aspectRatio: 1.45,
+              child: Stack(
+                children: <Widget>[
+                  FlutterMap(
+                    key: ValueKey<String>(routeKey),
+                    options: MapOptions(
+                      initialCameraFit: CameraFit.coordinates(
+                        coordinates: allPoints,
+                        padding: const EdgeInsets.all(32),
+                        maxZoom: 14.5,
+                      ),
+                      minZoom: 3,
+                      maxZoom: 18,
+                    ),
+                    children: <Widget>[
+                      TileLayer(
+                        urlTemplate:
+                            'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                        userAgentPackageName: 'com.example.ecoroute',
+                        maxZoom: 19,
+                      ),
+                      PolylineLayer(
+                        polylines: plan.options
+                            .map(
+                              (option) => Polyline(
+                                points: option.pathPoints,
+                                strokeWidth: option.isRecommended ? 6.5 : 4.2,
+                                color:
+                                    _routeColor(option.id, scheme).withValues(
+                                  alpha: option.isRecommended ? 0.95 : 0.75,
+                                ),
+                                borderStrokeWidth:
+                                    option.isRecommended ? 3.2 : 2.4,
+                                borderColor:
+                                    Colors.white.withValues(alpha: 0.9),
+                              ),
+                            )
+                            .toList(growable: false),
+                      ),
+                      MarkerLayer(
+                        markers: <Marker>[
+                          _buildMarker(
+                            point: startPoint,
+                            icon: Icons.trip_origin,
+                            color: scheme.onSurface,
+                            label: 'Start',
+                          ),
+                          _buildMarker(
+                            point: endPoint,
+                            icon: Icons.flag_rounded,
+                            color: scheme.primary,
+                            label: 'End',
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  Positioned(
+                    left: 14,
+                    right: 14,
+                    bottom: 14,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.88),
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        child: Row(
+                          children: <Widget>[
+                            const Icon(Icons.public, size: 16),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Map data by OpenStreetMap contributors',
+                                style: theme.textTheme.bodySmall,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -103,86 +188,68 @@ class RoutePreviewCard extends StatelessWidget {
     );
   }
 
+  Marker _buildMarker({
+    required LatLng point,
+    required IconData icon,
+    required Color color,
+    required String label,
+  }) {
+    return Marker(
+      point: point,
+      width: 86,
+      height: 62,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.96),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                color: color,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Container(
+            width: 28,
+            height: 28,
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.96),
+              shape: BoxShape.circle,
+              boxShadow: const <BoxShadow>[
+                BoxShadow(
+                  color: Color(0x1F000000),
+                  blurRadius: 10,
+                  offset: Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Icon(icon, color: color, size: 18),
+          ),
+        ],
+      ),
+    );
+  }
+
   static Color _routeColor(String id, ColorScheme scheme) {
     switch (id) {
       case 'fastest':
         return scheme.secondary;
       case 'balanced':
+      case 'real-1':
         return const Color(0xFF827A22);
       case 'eco':
+      case 'real-2':
         return scheme.primary;
       default:
         return scheme.primary;
     }
-  }
-}
-
-class _RoutePainter extends CustomPainter {
-  const _RoutePainter({
-    required this.options,
-    required this.scheme,
-  });
-
-  final List<RouteOption> options;
-  final ColorScheme scheme;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final gridPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1
-      ..color = scheme.primary.withOpacity(0.08);
-
-    for (var i = 1; i < 4; i++) {
-      final y = size.height * (i / 4);
-      canvas.drawLine(Offset(18, y), Offset(size.width - 18, y), gridPaint);
-    }
-
-    final start = Offset(30, size.height - 28);
-    final end = Offset(size.width - 34, 28);
-
-    for (var index = 0; index < options.length; index++) {
-      final option = options[index];
-      final color = RoutePreviewCard._routeColor(option.id, scheme);
-      final bend = size.height * (0.28 + option.trafficIndex / 260);
-      final offsetDelta = index * 8.0;
-      final endLift = option.distanceKm * 1.4;
-
-      final shadowPaint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..strokeWidth = option.isRecommended ? 12 : 9
-        ..color = Colors.white.withOpacity(0.75);
-
-      final linePaint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..strokeWidth = option.isRecommended ? 7 : 4.8
-        ..color = color.withOpacity(option.isRecommended ? 0.98 : 0.72);
-
-      final path = Path()
-        ..moveTo(start.dx, start.dy)
-        ..cubicTo(
-          size.width * 0.22,
-          size.height - bend - offsetDelta,
-          size.width * 0.7,
-          size.height * 0.3 + endLift + offsetDelta,
-          end.dx,
-          end.dy,
-        );
-
-      canvas.drawPath(path, shadowPaint);
-      canvas.drawPath(path, linePaint);
-    }
-
-    final startPaint = Paint()..color = scheme.onSurface;
-    final endPaint = Paint()..color = scheme.primary;
-    canvas.drawCircle(start, 7, startPaint);
-    canvas.drawCircle(end, 9, endPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _RoutePainter oldDelegate) {
-    return oldDelegate.options != options || oldDelegate.scheme != scheme;
   }
 }

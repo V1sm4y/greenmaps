@@ -1,3 +1,4 @@
+import 'package:ecoroute/models/demo_user.dart';
 import 'package:ecoroute/models/route_plan.dart';
 import 'package:ecoroute/presentation/widgets/glass_panel.dart';
 import 'package:ecoroute/presentation/widgets/section_heading.dart';
@@ -7,9 +8,11 @@ class MethodologyScreen extends StatelessWidget {
   const MethodologyScreen({
     super.key,
     required this.plan,
+    required this.user,
   });
 
   final RoutePlan plan;
+  final DemoUser user;
 
   @override
   Widget build(BuildContext context) {
@@ -26,36 +29,37 @@ class MethodologyScreen extends StatelessWidget {
             children: <Widget>[
               const SectionHeading(
                 eyebrow: 'Methodology',
-                title: 'Explain the idea like a product team would',
+                title: 'How the live routing model works',
                 subtitle:
-                    'This screen turns the app into a strong presentation project by showing the logic, scope, and future roadmap clearly.',
+                    'EcoRoute now combines live place search, real route geometry, and a transparent carbon scoring model.',
               ),
               const SizedBox(height: 18),
               GlassPanel(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Text('How EcoRoute decides', style: theme.textTheme.titleLarge),
+                    Text('How EcoRoute decides',
+                        style: theme.textTheme.titleLarge),
                     const SizedBox(height: 14),
                     const _MethodStep(
                       number: '01',
-                      title: 'Collect route alternatives',
+                      title: 'Search real locations',
                       detail:
-                          'In a production version, the app would call a routing API to fetch multiple candidate paths between the origin and destination.',
+                          'Nominatim resolves typed origin and destination names into latitude and longitude coordinates.',
                     ),
                     const SizedBox(height: 16),
                     const _MethodStep(
                       number: '02',
-                      title: 'Estimate emissions for each path',
+                      title: 'Fetch route alternatives',
                       detail:
-                          'Every route gets a footprint estimate based on distance, congestion, repeated braking, elevation gain, and selected travel mode.',
+                          'OSRM returns road geometry, distance, duration, and alternative paths for the resolved coordinates.',
                     ),
                     const SizedBox(height: 16),
                     const _MethodStep(
                       number: '03',
-                      title: 'Score route smoothness',
+                      title: 'Estimate emissions for each path',
                       detail:
-                          'The model rewards steadier roads because smooth speed profiles usually burn less fuel than stop-start corridors.',
+                          'Every route gets a footprint estimate based on real distance, ETA-derived traffic drag, stop density, elevation proxy, and selected travel mode.',
                     ),
                     const SizedBox(height: 16),
                     const _MethodStep(
@@ -73,8 +77,8 @@ class MethodologyScreen extends StatelessWidget {
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                   colors: <Color>[
-                    scheme.primary.withOpacity(0.18),
-                    Colors.white.withOpacity(0.82),
+                    scheme.primary.withValues(alpha: 0.18),
+                    Colors.white.withValues(alpha: 0.82),
                   ],
                 ),
                 child: Column(
@@ -92,8 +96,12 @@ class MethodologyScreen extends StatelessWidget {
                       runSpacing: 10,
                       children: const <Widget>[
                         _FactorChip(
+                          title: 'Source',
+                          detail: 'Nominatim + OSRM provide live route inputs.',
+                        ),
+                        _FactorChip(
                           title: 'Distance',
-                          detail: 'Longer trips raise base fuel use.',
+                          detail: 'OSRM distance raises base fuel use.',
                         ),
                         _FactorChip(
                           title: 'Traffic',
@@ -121,18 +129,19 @@ class MethodologyScreen extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Text('Future integration roadmap', style: theme.textTheme.titleLarge),
+                    Text('Production upgrade roadmap',
+                        style: theme.textTheme.titleLarge),
                     const SizedBox(height: 14),
                     const _RoadmapTile(
-                      title: 'Google Routes or Directions API',
+                      title: 'Authenticated routing provider',
                       detail:
-                          'Fetch real route geometries, ETAs, and alternative path options instead of sample route generation.',
+                          'Move from public no-key endpoints to a paid provider or hosted OSRM instance with usage limits and monitoring.',
                     ),
                     const SizedBox(height: 12),
                     const _RoadmapTile(
-                      title: 'Places search and autocomplete',
+                      title: 'Production place autocomplete',
                       detail:
-                          'Let users search for exact places just like a real map product.',
+                          'Add debounced autocomplete with saved favorites, recent searches, and stronger address disambiguation.',
                     ),
                     const SizedBox(height: 12),
                     const _RoadmapTile(
@@ -145,35 +154,6 @@ class MethodologyScreen extends StatelessWidget {
                       title: 'Saved trip history and analytics',
                       detail:
                           'Track how much carbon the user avoids over a week, month, or semester.',
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 24),
-              GlassPanel(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: <Color>[
-                    scheme.secondary.withOpacity(0.16),
-                    Colors.white.withOpacity(0.84),
-                  ],
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text('Project pitch summary', style: theme.textTheme.titleLarge),
-                    const SizedBox(height: 10),
-                    SelectableText(
-                      'EcoRoute extends traditional navigation by recommending the route with the lowest estimated carbon emission rather than only the shortest travel time. It combines route comparison, traffic-aware carbon scoring, and an impact dashboard so users can make cleaner transport decisions without learning a completely new app.',
-                      style: theme.textTheme.bodyLarge,
-                    ),
-                    const SizedBox(height: 14),
-                    Text(
-                      'Current recommended trip: ${plan.request.origin.label} to ${plan.request.destination.label} via ${plan.recommended.label}.',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
                     ),
                   ],
                 ),
@@ -202,7 +182,7 @@ class _MethodBackground extends StatelessWidget {
             child: _Aura(
               size: 210,
               colors: <Color>[
-                scheme.primary.withOpacity(0.15),
+                scheme.primary.withValues(alpha: 0.15),
                 Colors.transparent,
               ],
             ),
@@ -213,7 +193,7 @@ class _MethodBackground extends StatelessWidget {
             child: _Aura(
               size: 240,
               colors: <Color>[
-                scheme.secondary.withOpacity(0.12),
+                scheme.secondary.withValues(alpha: 0.12),
                 Colors.transparent,
               ],
             ),
@@ -269,7 +249,7 @@ class _MethodStep extends StatelessWidget {
           width: 46,
           height: 46,
           decoration: BoxDecoration(
-            color: scheme.primary.withOpacity(0.12),
+            color: scheme.primary.withValues(alpha: 0.12),
             borderRadius: BorderRadius.circular(16),
           ),
           alignment: Alignment.center,
@@ -311,7 +291,7 @@ class _FactorChip extends StatelessWidget {
       width: 150,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.66),
+        color: Colors.white.withValues(alpha: 0.66),
         borderRadius: BorderRadius.circular(22),
       ),
       child: Column(

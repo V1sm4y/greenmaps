@@ -23,12 +23,12 @@ class GlassPanel extends StatelessWidget {
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
               colors: <Color>[
-                Colors.white.withOpacity(0.82),
-                Colors.white.withOpacity(0.58),
+                Colors.white.withValues(alpha: 0.82),
+                Colors.white.withValues(alpha: 0.58),
               ],
             ),
         borderRadius: BorderRadius.circular(borderRadius),
-        border: Border.all(color: Colors.white.withOpacity(0.55)),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.55)),
         boxShadow: const <BoxShadow>[
           BoxShadow(
             color: Color(0x14000000),

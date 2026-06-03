@@ -1,0 +1,41 @@
+import 'package:ecoroute/models/demo_user.dart';
+import 'package:ecoroute/models/travel_mode.dart';
+
+const demoUsers = <DemoUser>[
+  DemoUser(
+    id: 'asha-raman',
+    username: 'asha.raman',
+    password: 'asha123',
+    fullName: 'Asha Raman',
+    email: 'asha.raman@gmail.com',
+    title: 'UX student commuter',
+    homeCity: 'Chennai',
+    preferredMode: TravelMode.transit,
+    weeklyEcoTrips: 10,
+    lifetimeCarbonSavedGrams: 184200,
+    monthlyCarbonSavedGrams: 28750,
+    lifetimeFuelSavingsInr: 12480,
+    greenerTripsCompleted: 132,
+    streakDays: 41,
+    ecoPercentile: 92,
+    consistencyPercentile: 88,
+  ),
+  DemoUser(
+    id: 'rohan-iyer',
+    username: 'rohan.iyer',
+    password: 'rohan123',
+    fullName: 'Rohan Iyer',
+    email: 'rohan.iyer@gmail.com',
+    title: 'Operations analyst',
+    homeCity: 'Chennai',
+    preferredMode: TravelMode.twoWheeler,
+    weeklyEcoTrips: 8,
+    lifetimeCarbonSavedGrams: 149600,
+    monthlyCarbonSavedGrams: 23640,
+    lifetimeFuelSavingsInr: 9680,
+    greenerTripsCompleted: 109,
+    streakDays: 26,
+    ecoPercentile: 84,
+    consistencyPercentile: 79,
+  ),
+];

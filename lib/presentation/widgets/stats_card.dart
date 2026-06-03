@@ -27,8 +27,8 @@ class StatsCard extends StatelessWidget {
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
         colors: <Color>[
-          accent.withOpacity(0.2),
-          Colors.white.withOpacity(0.82),
+          accent.withValues(alpha: 0.2),
+          Colors.white.withValues(alpha: 0.82),
         ],
       ),
       child: Column(

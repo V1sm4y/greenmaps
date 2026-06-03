@@ -1,5 +1,6 @@
 import 'package:ecoroute/models/emissions_breakdown.dart';
 import 'package:ecoroute/models/travel_mode.dart';
+import 'package:ecoroute/models/vehicle_profile.dart';
 
 class EmissionsCalculator {
   const EmissionsCalculator();
@@ -18,8 +19,19 @@ class EmissionsCalculator {
     required int stopCount,
     required int elevationGainMeters,
     required int passengers,
+    VehicleProfile? vehicleProfile,
   }) {
-    final baseGrams = (_gramsPerKm[mode]! * distanceKm).round();
+    var baseGrams = (_gramsPerKm[mode]! * distanceKm).round();
+
+    if (mode == TravelMode.car && vehicleProfile != null) {
+      final profileMultiplier = switch (vehicleProfile) {
+        VehicleProfile.petrol => 1.0,
+        VehicleProfile.diesel => 1.15,
+        VehicleProfile.hybrid => 0.6,
+        VehicleProfile.electric => 0.1, // Grid emissions
+      };
+      baseGrams = (baseGrams * profileMultiplier).round();
+    }
 
     final trafficFactor = switch (mode) {
       TravelMode.car => 0.18,
@@ -44,15 +56,14 @@ class EmissionsCalculator {
 
     final trafficPenaltyGrams =
         (baseGrams * (trafficIndex / 100) * trafficFactor).round();
-    final stopAndGoPenaltyGrams =
-        (baseGrams * stopCount * stopFactor).round();
+    final stopAndGoPenaltyGrams = (baseGrams * stopCount * stopFactor).round();
     final elevationPenaltyGrams =
         (baseGrams * (elevationGainMeters / 1000) * elevationFactor).round();
 
     final rawSavings = switch (mode) {
-      TravelMode.car || TravelMode.twoWheeler => passengers > 1
-          ? (baseGrams * ((passengers - 1) * 0.18)).round()
-          : 0,
+      TravelMode.car ||
+      TravelMode.twoWheeler =>
+        passengers > 1 ? (baseGrams * ((passengers - 1) * 0.18)).round() : 0,
       TravelMode.transit || TravelMode.walk => 0,
     };
 

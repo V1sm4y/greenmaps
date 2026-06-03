@@ -1,4 +1,5 @@
 import 'package:ecoroute/models/emissions_breakdown.dart';
+import 'package:latlong2/latlong.dart';
 
 class RouteOption {
   const RouteOption({
@@ -14,6 +15,7 @@ class RouteOption {
     required this.ecoScore,
     required this.breakdown,
     required this.highlights,
+    required this.pathPoints,
     this.isRecommended = false,
   });
 
@@ -29,6 +31,7 @@ class RouteOption {
   final int ecoScore;
   final EmissionsBreakdown breakdown;
   final List<String> highlights;
+  final List<LatLng> pathPoints;
   final bool isRecommended;
 
   double get emissionKg => emissionGrams / 1000;
@@ -48,12 +51,14 @@ class RouteOption {
   }
 
   RouteOption copyWith({
+    String? id,
+    String? label,
     int? ecoScore,
     bool? isRecommended,
   }) {
     return RouteOption(
-      id: id,
-      label: label,
+      id: id ?? this.id,
+      label: label ?? this.label,
       summary: summary,
       distanceKm: distanceKm,
       durationMinutes: durationMinutes,
@@ -64,6 +69,7 @@ class RouteOption {
       ecoScore: ecoScore ?? this.ecoScore,
       breakdown: breakdown,
       highlights: highlights,
+      pathPoints: pathPoints,
       isRecommended: isRecommended ?? this.isRecommended,
     );
   }
